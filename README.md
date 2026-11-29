@@ -1,7 +1,5 @@
 # HAR — Human Activity Recognition
 
-Pattern Recognition Project (Fall 2026).
-
 ## Project Structure
 
 ```text
