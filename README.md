@@ -15,26 +15,27 @@ HAR/
 └── src/                     # Reusable Python source code
 ```
 
-## Model Experimentation
+## Six-Class RBF SVM
 
-The main branch is a model-neutral harness; it does not include a trained classifier.
-To try a model, add a pipeline module under `src/pipelines/` that exposes
-`build()`, returning an estimator with `fit(X, y)` and `predict(X)`. Evaluate it
-with the frozen two-device Leave-One-Device-Out harness:
-
-```powershell
-python -m src.lodo_eval src.pipelines.your_model
-```
-
-Optionally record the metrics in `results/leaderboard.csv`:
+This branch's candidate uses the 440-feature stable subset, `StandardScaler`,
+and an RBF-kernel SVM (`C=1`, `gamma=scale`). Evaluate it using the frozen
+two-device Leave-One-Device-Out harness:
 
 ```powershell
-python -m src.lodo_eval src.pipelines.your_model --log results/leaderboard.csv --owner NAME --desc "MODEL DESCRIPTION"
+python -m src.lodo_eval src.pipelines.svm_rbf_6class
 ```
 
-`infer.py` preserves the input ordering, timing, and output-file scaffold.
-Implement its `load_model()` and `predict()` hooks for the model you are testing;
-they intentionally raise `NotImplementedError` until implemented.
+Fit the final model on both training devices, then run inference. The trained
+artifact is generated locally under `models/` and is ignored by Git:
+
+```powershell
+python -m src.train_svm_rbf_6class
+python infer.py data
+```
+
+`infer.py` writes `results.txt` and `time.txt` to the current working directory.
+Inference timing covers per-sample prediction and its model preprocessing, excluding
+CSV reading and model loading.
 
 ## Dataset Protection
 

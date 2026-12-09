@@ -1,9 +1,11 @@
-"""Inference scaffold: implement load_model() and predict() for your candidate model."""
+"""Usage: python infer.py /path/to/data -> writes results.txt and time.txt."""
 import sys, time
 from pathlib import Path
+import joblib
 import numpy as np
 
 N_FEATURES = 561
+MODEL = Path(__file__).resolve().parent / "models" / "svm_rbf_6class.joblib"
 
 def read_sample(path):
     """Row of 561 features; tolerates an optional header row and extra trailing (label) columns."""
@@ -24,17 +26,19 @@ def read_sample(path):
     raise ValueError(f"no data in {path}")
 
 def load_model():
-    # TODO: Load and return your trained model.
-    raise NotImplementedError("Implement load_model() for your candidate model")
+    return joblib.load(MODEL)
 
 def predict(model, x):
-    # TODO: Apply model-specific preprocessing and return a class label from 0 to 5.
-    raise NotImplementedError("Implement predict() for your candidate model")
+    label = int(model.predict(x.reshape(1, -1))[0])
+    if not 0 <= label <= 5:
+        raise ValueError(f"model predicted invalid class label: {label}")
+    return label
 
 def main():
     data_dir = Path(sys.argv[1] if len(sys.argv) > 1 else "data")
     files = sorted((p for p in data_dir.glob("*.csv") if p.stem.isdigit()), key=lambda p: int(p.stem))
     model = load_model()
+    predict(model, np.zeros(N_FEATURES))  # warm-up, untimed
     preds, times = [], []
     for p in files:
         x = read_sample(p)
