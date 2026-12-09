@@ -15,6 +15,27 @@ HAR/
 └── src/                     # Reusable Python source code
 ```
 
+## Model Experimentation
+
+The main branch is a model-neutral harness; it does not include a trained classifier.
+To try a model, add a pipeline module under `src/pipelines/` that exposes
+`build()`, returning an estimator with `fit(X, y)` and `predict(X)`. Evaluate it
+with the frozen two-device Leave-One-Device-Out harness:
+
+```powershell
+python -m src.lodo_eval src.pipelines.your_model
+```
+
+Optionally record the metrics in `results/leaderboard.csv`:
+
+```powershell
+python -m src.lodo_eval src.pipelines.your_model --log results/leaderboard.csv --owner NAME --desc "MODEL DESCRIPTION"
+```
+
+`infer.py` preserves the input ordering, timing, and output-file scaffold.
+Implement its `load_model()` and `predict()` hooks for the model you are testing;
+they intentionally raise `NotImplementedError` until implemented.
+
 ## Dataset Protection
 
 The raw dataset under `data/raw/` is protected against accidental edits in three ways:

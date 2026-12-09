@@ -1,11 +1,9 @@
-"""Usage: python infer.py /path/to/data   -> writes results.txt and time.txt in the working directory.
-Reads 1.csv..N.csv in numeric order. Timer covers only preprocessing + prediction (CSV already loaded)."""
-import sys, re, time, pickle
+"""Inference scaffold: implement load_model() and predict() for your candidate model."""
+import sys, time
 from pathlib import Path
 import numpy as np
 
 N_FEATURES = 561
-MODEL = Path(__file__).resolve().parent / "models" / "model.pkl"
 
 def read_sample(path):
     """Row of 561 features; tolerates an optional header row and extra trailing (label) columns."""
@@ -25,22 +23,23 @@ def read_sample(path):
             return np.asarray(vals[:N_FEATURES], dtype=np.float64)
     raise ValueError(f"no data in {path}")
 
+def load_model():
+    # TODO: Load and return your trained model.
+    raise NotImplementedError("Implement load_model() for your candidate model")
+
+def predict(model, x):
+    # TODO: Apply model-specific preprocessing and return a class label from 0 to 5.
+    raise NotImplementedError("Implement predict() for your candidate model")
+
 def main():
     data_dir = Path(sys.argv[1] if len(sys.argv) > 1 else "data")
     files = sorted((p for p in data_dir.glob("*.csv") if p.stem.isdigit()), key=lambda p: int(p.stem))
-    art = pickle.load(open(MODEL, "rb"))
-    keep, mean, scale = art["keep"], art["mean"], art["scale"]
-    W, b, classes = art["coef"].T.copy(), art["intercept"], art["classes"]
-
-    def predict(x):
-        return int(classes[np.argmax(((x[keep] - mean) / scale) @ W + b)])
-
-    predict(np.zeros(N_FEATURES))  # warm-up, untimed
+    model = load_model()
     preds, times = [], []
     for p in files:
         x = read_sample(p)
         t0 = time.perf_counter()
-        preds.append(predict(x))
+        preds.append(predict(model, x))
         times.append(time.perf_counter() - t0)
     with open("results.txt", "w") as f:
         f.write("\n".join(map(str, preds)) + ("\n" if preds else ""))

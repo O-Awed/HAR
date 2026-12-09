@@ -1,5 +1,5 @@
 """Frozen judge: strict Leave-One-Device-Out CV.
-Usage: python -m src.lodo_eval src.pipelines.baseline_lr [--log results/leaderboard.csv --owner Peter --desc "..."]
+Usage: python -m src.lodo_eval src.pipelines.your_model [--log results/leaderboard.csv --owner NAME --desc "..."]
 A pipeline module must expose build() -> object with fit(X, y) and predict(X).
 A fresh pipeline is built per fold, so all scalers/selectors fit on train only."""
 import argparse, importlib, csv, time, random
