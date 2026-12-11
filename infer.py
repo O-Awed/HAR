@@ -1,7 +1,8 @@
-"""Inference scaffold: implement load_model() and predict() for your candidate model."""
+"""Predict HAR activity labels for numerically ordered, single-record CSV files."""
 import sys, time
 from pathlib import Path
 import numpy as np
+from src.pipelines.activity_svm_310 import ActivitySVM
 
 N_FEATURES = 561
 
@@ -24,12 +25,11 @@ def read_sample(path):
     raise ValueError(f"no data in {path}")
 
 def load_model():
-    # TODO: Load and return your trained model.
-    raise NotImplementedError("Implement load_model() for your candidate model")
+    path = Path(__file__).resolve().parent / "models" / "activity_svm_310.npz"
+    return ActivitySVM.load(path)
 
 def predict(model, x):
-    # TODO: Apply model-specific preprocessing and return a class label from 0 to 5.
-    raise NotImplementedError("Implement predict() for your candidate model")
+    return int(model.predict(x.reshape(1, -1))[0])
 
 def main():
     data_dir = Path(sys.argv[1] if len(sys.argv) > 1 else "data")

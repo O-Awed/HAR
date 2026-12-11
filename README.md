@@ -15,10 +15,71 @@ HAR/
 └── src/                     # Reusable Python source code
 ```
 
-## Model Experimentation
+## Run the trained model
 
-The main branch is a model-neutral harness; it does not include a trained classifier.
-To try a model, add a pipeline module under `src/pipelines/` that exposes
+From the repository root, install the dependencies and pass the folder containing
+your numbered sample files (`1.csv`, `2.csv`, …). Each sample has 561 input
+features in the original order. The model selects the 310 clean features itself.
+
+```powershell
+python -m pip install -r requirements.txt
+python infer.py path/to/evaluation/data
+```
+
+The script loads `models/activity_svm_310.npz`, trained on all 7,209 records
+from A and B. It writes one predicted label per line to `results.txt` and one
+prediction time in seconds per line to `time.txt`, both in the working directory.
+
+## How the classifier works
+
+The model is a **hierarchical support vector machine (SVM)**. An SVM uses
+selected training examples, called support vectors, to learn the boundary
+between classes. Here, specialized SVMs answer smaller classification questions
+using the 310 zero-based features 0–14 and 266–560, inclusive.
+
+1. **Activity group.** Nine motion and orientation features route each sample
+   to locomotion, sitting/standing, or lying. Lying is already a final label.
+2. **Locomotion.** For a moving sample, a second stage distinguishes walking,
+   walking upstairs and walking downstairs. Both this stage and the first use
+   Gaussian radial basis function (RBF) kernels, which assign greater
+   similarity to samples that are closer in feature space.
+3. **Sitting or standing.** For this pair, a binary SVM compares overall
+   sensor readings and gives extra weight to device orientation. It compares
+   the last three orientation features at two scales so that both small and
+   broader differences in tilt influence the decision.
+
+Each stage learns its scaling from its own training examples. The posture
+stage also learns which features best separate sitting and standing.
+
+## Cross-device evaluation
+
+| Model | A → B | B → A | Mean accuracy |
+| --- | ---: | ---: | ---: |
+| RBF SVM, 440 features (main leaderboard) | 97.31% | 97.53% | 97.42% |
+| Histogram gradient boosting, 310 features (`origin/hgb-310`) | 98.00% | 98.34% | 98.17% |
+| Hierarchical SVM, 310 features | 98.95% | 99.00% | 98.97% |
+
+The mean gives both directions equal weight and uses unrounded accuracies.
+Internal four-fold experiments on Device A informed the kernel settings.
+The A → B result therefore tests those settings on the device held out during
+development. The B → A result uses a fresh fit on B and evaluates on the
+device used for development. Hidden-test accuracy is unknown.
+
+Reproduce both cross-device evaluations from the repository root.
+
+```powershell
+python -m src.lodo_eval src.pipelines.activity_svm_310
+```
+
+To regenerate the saved model on both devices, run the training module.
+
+```powershell
+python -m src.train_activity_svm
+```
+
+## Model experimentation
+
+To try another model, add a pipeline module under `src/pipelines/` that exposes
 `build()`, returning an estimator with `fit(X, y)` and `predict(X)`. Evaluate it
 with the frozen two-device Leave-One-Device-Out harness:
 
@@ -31,10 +92,6 @@ Optionally record the metrics in `results/leaderboard.csv`:
 ```powershell
 python -m src.lodo_eval src.pipelines.your_model --log results/leaderboard.csv --owner NAME --desc "MODEL DESCRIPTION"
 ```
-
-`infer.py` preserves the input ordering, timing, and output-file scaffold.
-Implement its `load_model()` and `predict()` hooks for the model you are testing;
-they intentionally raise `NotImplementedError` until implemented.
 
 ## Dataset Protection
 
