@@ -40,10 +40,15 @@ if __name__ == "__main__":
     t = time.time()
     r = evaluate(importlib.import_module(a.module).build)
     if a.log:
-        p = Path(a.log); new = not p.exists()
-        with open(p, "a", newline="") as f:
-            w = csv.writer(f)
-            if new: w.writerow(["module","owner","desc","A_to_B","B_to_A","mean","worst","sit_stand_f1"])
-            w.writerow([a.module, a.owner, a.desc, f"{r['ab']*100:.2f}", f"{r['ba']*100:.2f}",
-                        f"{r['mean']*100:.2f}", f"{r['worst']*100:.2f}", f"{r['ssf1']:.4f}"])
+        row = dict(module=a.module, owner=a.owner, desc=a.desc,
+                   A_to_B=f"{r['ab']*100:.2f}", B_to_A=f"{r['ba']*100:.2f}",
+                   mean=f"{r['mean']*100:.2f}", worst=f"{r['worst']*100:.2f}",
+                   sit_stand_f1=f"{r['ssf1']:.4f}")
+        with open(a.log, "a+", newline="", encoding="utf-8") as f:
+            f.seek(0)
+            columns = next(csv.reader(f), None)
+            w = csv.DictWriter(f, fieldnames=columns or list(row), lineterminator="\n")
+            if not columns:
+                w.writeheader()
+            w.writerow(row)
     print(f"({time.time()-t:.1f}s)")

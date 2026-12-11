@@ -100,6 +100,36 @@ python -m src.train_final_310
 
 ## Model experimentation
 
+### Measure training and prediction time
+
+From the repository root, run the benchmark to print a comparison for every
+pipeline in `results/leaderboard.csv`. Add `--write` to refresh the timing
+columns after all models finish.
+
+```powershell
+python -m src.benchmark_leaderboard
+python -m src.benchmark_leaderboard --write
+```
+
+- **`fit_s_ab`** is wall-clock seconds for one fit on all 7,209 labeled records
+  from A and B, including any preprocessing learned during fitting.
+- **`predict_ms_per_sample`** is mean milliseconds to predict one record,
+  including feature selection, scaling and classification. Each fitted pipeline
+  processes the same 512 shuffled records (256 per device, seed 42), one record
+  per call. The benchmark uses 16 warm-up calls followed by three timed passes.
+  CSV reading, model loading and output writing are outside the timer.
+
+The recorded benchmark used an Intel Core i7-1165G7 and one BLAS/OpenMP
+thread. Compare timings from the same machine and run. The accuracy columns
+come from separate cross-device evaluations.
+
+For per-record times on your own numbered CSVs, run `python infer.py DATA_DIR`
+for SVM or `python infer.py DATA_DIR --model hgb` for HGB. Each run writes
+`time.txt` in seconds rounded to three decimals. Copy that file before
+running the next model if you want to keep both sets of times.
+
+### Add a model
+
 To try another model, add a pipeline module under `src/pipelines/` that exposes
 `build()`, returning an estimator with `fit(X, y)` and `predict(X)`. Evaluate it
 with the frozen two-device Leave-One-Device-Out harness:
