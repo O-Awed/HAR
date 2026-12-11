@@ -38,7 +38,6 @@ def main():
     data_dir = Path(sys.argv[1] if len(sys.argv) > 1 else "data")
     files = sorted((p for p in data_dir.glob("*.csv") if p.stem.isdigit()), key=lambda p: int(p.stem))
     model = load_model()
-    predict(model, np.zeros(N_FEATURES))  # warm-up, untimed
     preds, times = [], []
     for p in files:
         x = read_sample(p)
