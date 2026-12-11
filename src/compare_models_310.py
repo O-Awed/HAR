@@ -16,8 +16,7 @@ from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.neural_network import MLPClassifier
 from sklearn.metrics import accuracy_score, f1_score
 from .data import load_all, SEED
-
-FEATURES = list(range(0, 15)) + list(range(266, 561))  # 310 clean features
+from .features import FEATURES
 ROOT = Path(__file__).resolve().parents[1]
 CV = StratifiedKFold(5, shuffle=True, random_state=SEED)
 

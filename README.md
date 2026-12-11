@@ -32,6 +32,10 @@ prediction time in seconds per line to `time.txt`, both in the working directory
 
 ## How the classifier works
 
+The shared feature selection is defined in `configs/feature_subset.json`. Model
+pipelines should import `FEATURES` or `select_features` from `src.features`
+instead of maintaining separate feature-index lists.
+
 The model is a **hierarchical support vector machine (SVM)**. An SVM uses
 selected training examples, called support vectors, to learn the boundary
 between classes. Here, specialized SVMs answer smaller classification questions

@@ -3,11 +3,7 @@ Exposes build() for the frozen LODO harness: python -m src.lodo_eval src.pipelin
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import FunctionTransformer
 from sklearn.ensemble import HistGradientBoostingClassifier
-
-FEATURES = list(range(0, 15)) + list(range(266, 561))  # 310 clean features
-
-def select_features(X):
-    return X[:, FEATURES]
+from ..features import FEATURES, select_features
 
 def build():
     # Defaults chosen by inner 5-fold CV on the training device; tuned variants

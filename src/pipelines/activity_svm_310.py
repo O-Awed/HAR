@@ -2,19 +2,16 @@
 from dataclasses import dataclass, fields
 
 import numpy as np
+from ..features import FEATURES, select_features
 
 
-FEATURES = np.r_[0:15, 266:561]
 # Positions within FEATURES. The last three channels describe orientation.
 GATE_COLUMNS = np.r_[3:9, 307:310]
 STAGES = ("gate", "movement", "posture")
 
 
 def clean_features(X):
-    X = np.asarray(X, dtype=np.float64)
-    if X.ndim != 2 or X.shape[1] != 561:
-        raise ValueError("Expected one row of 561 features per sample")
-    return X[:, FEATURES]
+    return select_features(X)
 
 
 def log_signal(X):
