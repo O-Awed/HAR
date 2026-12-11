@@ -23,13 +23,19 @@ def read_sample(path):
             return np.asarray(vals[:N_FEATURES], dtype=np.float64)
     raise ValueError(f"no data in {path}")
 
+MODEL_PATH = Path(__file__).resolve().parent / "models" / "hgb_310.pkl"
+
 def load_model():
-    # TODO: Load and return your trained model.
-    raise NotImplementedError("Implement load_model() for your candidate model")
+    # HistGradientBoosting on the 310 clean features, trained on Device_A + Device_B
+    # (see src/pipelines/hgb_310.py and models/hgb_310.meta.json). The pickle holds the
+    # whole pipeline, so feature selection happens inside predict.
+    import pickle
+    sys.path.insert(0, str(MODEL_PATH.parents[1]))  # so the pickle can import src.pipelines
+    with open(MODEL_PATH, "rb") as f:
+        return pickle.load(f)
 
 def predict(model, x):
-    # TODO: Apply model-specific preprocessing and return a class label from 0 to 5.
-    raise NotImplementedError("Implement predict() for your candidate model")
+    return int(model.predict(x.reshape(1, -1))[0])
 
 def main():
     data_dir = Path(sys.argv[1] if len(sys.argv) > 1 else "data")

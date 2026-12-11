@@ -1,6 +1,6 @@
-FROM python:3.11-slim
+FROM python:3.13-slim
 WORKDIR /app
-# Inference needs only numpy; the rest is for training/eval scripts.
+# Python 3.13 + pinned scikit-learn 1.10.0 match the environment that produced models/hgb_310.pkl.
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
