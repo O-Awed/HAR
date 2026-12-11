@@ -3,8 +3,10 @@ from pathlib import Path
 
 import joblib
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import FunctionTransformer, StandardScaler
 from sklearn.svm import SVC
+
+from src.features import select_features
 
 
 MODEL_PATH = Path(__file__).resolve().parents[2] / "models" / "svm_rbf_6class_310.joblib"
@@ -12,6 +14,7 @@ MODEL_PATH = Path(__file__).resolve().parents[2] / "models" / "svm_rbf_6class_31
 
 def build():
     return make_pipeline(
+        FunctionTransformer(select_features, validate=False),
         StandardScaler(),
         SVC(kernel="rbf", C=1.0, gamma="scale"),
     )

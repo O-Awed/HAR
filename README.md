@@ -35,11 +35,10 @@ python -m pip install -r requirements.txt
 
 The shared loader in `src.data` returns the original 561 features and labels.
 The common 310-feature subset is defined in `configs/feature_subset.json`;
-`src.features.select_features` applies it. The evaluation harness and inference
-runner apply this subset before calling a model, so model pipelines receive 310
-features. For a model trained outside the harness, apply `select_features`
-before fitting as well. Any additional learned preprocessing belongs inside
-the estimator's `fit` workflow.
+`src.features.select_features` applies it. The inference runner passes all 561
+features to the model, so model-specific feature selection and preprocessing
+belong inside its prediction pipeline. Any learned preprocessing must be fit
+within the estimator's `fit` workflow.
 
 ## Add and evaluate a model
 
@@ -58,14 +57,15 @@ python -m src.lodo_eval src.pipelines.your_model --log results/leaderboard.csv -
 ```
 
 The harness reports accuracy, sitting/standing macro-F1, and confusion matrices.
-Each direction fits a fresh model. The common feature subset is selected before
-fitting; any additional learned preprocessing must be fit only on training data.
+Each direction fits a fresh model. Model-specific feature selection and any
+learned preprocessing must be fit only on training data.
 
 ## Six-class RBF SVM
 
 This branch uses the six-class RBF SVM (`C=1`, `gamma=scale`) from
-`svm-rbf-6-class`, with the shared 310-feature input instead of its 440-feature
-subset. Evaluate it and record the cross-device results with:
+`svm-rbf-6-class`, with the shared 310-feature subset instead of its 440-feature
+subset. The selector is part of the estimator pipeline, which accepts raw
+561-feature samples in both evaluation and competition inference.
 
 ```powershell
 python -m src.lodo_eval src.pipelines.svm_rbf_6class_310 --log results/leaderboard.csv --owner Abdallah --desc "RBF SVM on the shared 310 features"
@@ -95,9 +95,10 @@ docker run --rm --network none `
 
 The default model module is `src.pipelines.model`. A model branch should
 provide that module (or set `HAR_MODEL_MODULE`) with a `load_model()` function
-that returns an object implementing `predict(X)` for 310-feature inputs.
-Numbered 561-feature input CSVs are read from `/data`; the runner selects the
-common 310 features, then writes `results.txt` and `time.txt` to `/out`.
+that returns an object implementing `predict(X)` for raw 561-feature inputs.
+Numbered 561-feature input CSVs are read from `/data` and passed to the model;
+the model handles any feature selection before prediction. The runner writes
+`results.txt` and per-sample inference durations in `time.txt` to `/out`.
 
 ## Submission utilities
 
