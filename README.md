@@ -61,6 +61,24 @@ Each direction fits a fresh model. Put model-specific feature selection and
 learned preprocessing in the estimator pipeline so training and inference use
 the same transformations.
 
+The `src.pipelines.mlp_domain_randomization` experiment accepts the raw 561
+features and uses the project's fixed 310-feature clean subset internally. It
+trains a three-layer 512/256/256 PyTorch MLP, standardizing selected features
+using training data only and applying independent per-sample, per-feature gain
+and offset noise to standardized training batches. Augmentation is disabled
+for prediction. Batch normalization, dropout, and AdamW weight decay
+regularize the network. Run its two cross-device folds with:
+
+```powershell
+python -m src.lodo_eval src.pipelines.mlp_domain_randomization
+```
+
+Train the MLP on both devices and save its inference artifact with:
+
+```powershell
+python -m src.train_mlp_domain_randomization
+```
+
 ## Competition inference with Docker
 
 The Docker image is for competition inference, not model evaluation. Build it
@@ -70,7 +88,7 @@ included:
 ```powershell
 docker build -t har-infer .
 docker run --rm --network none `
-  -e HAR_MODEL_MODULE=src.pipelines.your_model `
+  -e HAR_MODEL_MODULE=src.pipelines.mlp_domain_randomization `
   -v path/to/input:/data `
   -v path/to/output:/out `
   har-infer

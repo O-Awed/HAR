@@ -86,7 +86,7 @@ def main():
         "\n".join(map(str, predictions)) + "\n"
     )
     (args.output_dir / "time.txt").write_text(
-        "\n".join(f"{duration:.3f}" for duration in durations) + "\n"
+        "\n".join(f"{duration:.6f}" for duration in durations) + "\n"
     )
 
 
