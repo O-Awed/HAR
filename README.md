@@ -58,8 +58,25 @@ python -m src.lodo_eval src.pipelines.your_model --log results/leaderboard.csv -
 ```
 
 The harness reports accuracy, sitting/standing macro-F1, and confusion matrices.
-Each direction fits a fresh model, so learned preprocessing and feature
-selection must be implemented within the estimator's `fit` workflow.
+Each direction fits a fresh model. The common feature subset is selected before
+fitting; any additional learned preprocessing must be fit only on training data.
+
+## Six-class RBF SVM
+
+This branch uses the six-class RBF SVM (`C=1`, `gamma=scale`) from
+`svm-rbf-6-class`, with the shared 310-feature input instead of its 440-feature
+subset. Evaluate it and record the cross-device results with:
+
+```powershell
+python -m src.lodo_eval src.pipelines.svm_rbf_6class_310 --log results/leaderboard.csv --owner Abdallah --desc "RBF SVM on the shared 310 features"
+```
+
+Train the inference artifact on both devices before building the Docker image:
+
+```powershell
+python -m src.train_svm_rbf_6class_310
+docker build -t har-infer .
+```
 
 ## Competition inference with Docker
 
