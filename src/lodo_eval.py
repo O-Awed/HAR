@@ -7,7 +7,6 @@ from pathlib import Path
 import numpy as np
 from sklearn.metrics import accuracy_score, f1_score, confusion_matrix
 from .data import load_all, SEED
-from .features import select_features
 
 SITTING, STANDING = 3, 4
 
@@ -20,7 +19,6 @@ def evaluate(build, verbose=True):
     res = {}
     for tr, te in (("A", "B"), ("B", "A")):
         Xtr, ytr = data[tr]; Xte, yte = data[te]
-        Xtr = select_features(Xtr); Xte = select_features(Xte)
         m = build(); m.fit(Xtr, ytr); p = m.predict(Xte)
         res[f"{tr}->{te}"] = dict(acc=accuracy_score(yte, p), ssf1=sit_stand_f1(yte, p),
                                    cm=confusion_matrix(yte, p, labels=range(6)))

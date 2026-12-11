@@ -7,7 +7,6 @@ import time
 from pathlib import Path
 
 import numpy as np
-from src.features import select_features
 
 
 N_FEATURES = 561
@@ -46,7 +45,7 @@ def load_model(module_name):
 
 
 def predict(model, sample):
-    prediction = model.predict(select_features(sample.reshape(1, -1)))
+    prediction = model.predict(sample.reshape(1, -1))
     if len(prediction) != 1:
         raise ValueError("model must return exactly one prediction per sample")
     label = int(prediction[0])

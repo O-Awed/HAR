@@ -16,7 +16,7 @@ HAR/
 ├── models/                  # Place model artifacts here for inference builds
 ├── notebooks/               # Experiments
 ├── results/
-│   └── leaderboard.csv      # Recorded cross-device model results
+│   └── leaderboard.csv      # Cross-device scores and mean inference time (seconds/sample)
 ├── scripts/                 # Dataset-protection utilities
 ├── src/
 │   ├── data.py              # Shared dataset loading
@@ -35,11 +35,10 @@ python -m pip install -r requirements.txt
 
 The shared loader in `src.data` returns the original 561 features and labels.
 The common 310-feature subset is defined in `configs/feature_subset.json`;
-`src.features.select_features` applies it. The evaluation harness and inference
-runner apply this subset before calling a model, so model pipelines receive 310
-features. For a model trained outside the harness, apply `select_features`
-before fitting as well. Any additional learned preprocessing belongs inside
-the estimator's `fit` workflow.
+`src.features.select_features` applies it. Both the evaluation harness and
+inference runner pass all 561 features to the model, so model-specific feature
+selection and preprocessing belong inside its pipeline. Any learned
+preprocessing must be fit within the estimator's `fit` workflow.
 
 ## Add and evaluate a model
 
@@ -58,8 +57,9 @@ python -m src.lodo_eval src.pipelines.your_model --log results/leaderboard.csv -
 ```
 
 The harness reports accuracy, sitting/standing macro-F1, and confusion matrices.
-Each direction fits a fresh model, so learned preprocessing and feature
-selection must be implemented within the estimator's `fit` workflow.
+Each direction fits a fresh model. Put model-specific feature selection and
+learned preprocessing in the estimator pipeline so training and inference use
+the same transformations.
 
 ## Competition inference with Docker
 
@@ -78,9 +78,10 @@ docker run --rm --network none `
 
 The default model module is `src.pipelines.model`. A model branch should
 provide that module (or set `HAR_MODEL_MODULE`) with a `load_model()` function
-that returns an object implementing `predict(X)` for 310-feature inputs.
-Numbered 561-feature input CSVs are read from `/data`; the runner selects the
-common 310 features, then writes `results.txt` and `time.txt` to `/out`.
+that returns an object implementing `predict(X)` for raw 561-feature inputs.
+Numbered 561-feature input CSVs are read from `/data` and passed to the model;
+the model handles any feature selection before prediction. The runner writes
+`results.txt` and per-sample inference durations in `time.txt` to `/out`.
 
 ## Submission utilities
 
