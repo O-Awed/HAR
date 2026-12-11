@@ -3,3 +3,4 @@ src.pipelines.baseline_lr,All,v1a 561 raw + StandardScaler + LogReg,16.56,17.29,
 src.pipelines.lr_stable,Peter,LR on 440 KS-stable feats,94.31,93.87,94.09,93.87,0.8804
 src.pipelines.svm_rbf_6class,Abdallah,RBF SVM on 440 stable features,97.31,97.53,97.42,97.31,0.9672
 src.pipelines.hgb_310,Kyrillos,HistGB on 310 clean feats (0-14 + 266-560),98.00,98.34,98.17,98.00,0.9623
+src.pipelines.activity_svm_310,Kyrillos,Hierarchical SVM on 310 clean features with a motion and orientation kernel for posture,98.95,99.00,98.97,98.95,0.9752
