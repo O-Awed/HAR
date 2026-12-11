@@ -1,135 +1,105 @@
 # HAR — Human Activity Recognition
 
-## Project Structure
+This repository is a model-neutral starting point for developing and evaluating
+human-activity recognition models. It contains the shared dataset, a cross-device
+evaluation harness, submission utilities, and a leaderboard of model results.
+No classifier, trained model, or model-specific feature selection is included.
+
+## Repository structure
 
 ```text
 HAR/
 ├── data/
-│   ├── raw/                 # Immutable raw datasets (Device_A, Device_B) + checksums
-│   └── processed/           # Cleaned / feature-engineered data (ignored by Git)
-├── docs/                    # Project specification & documentation
-├── models/                  # Trained model artifacts
-├── notebooks/               # Exploratory analysis & experiment notebooks
-├── results/                 # Figures, metrics, and evaluation outputs
-├── scripts/                 # Helper & dataset-protection scripts
-└── src/                     # Reusable Python source code
+│   ├── raw/                 # Immutable labeled Device_A and Device_B datasets
+│   └── processed/           # Optional generated data (ignored by Git)
+├── docs/                    # Project specification
+├── models/                  # Place model artifacts here for inference builds
+├── notebooks/               # Experiments
+├── results/
+│   └── leaderboard.csv      # Recorded cross-device model results
+├── scripts/                 # Dataset-protection utilities
+├── src/
+│   ├── data.py              # Shared dataset loading
+│   ├── lodo_eval.py         # Leave-One-Device-Out evaluation harness
+│   └── pipelines/           # Add your model pipeline here
+└── tools/                   # Submission validation and mock-data utilities
 ```
 
-## Run the trained model
+## Set up
 
-From the repository root, install the dependencies and pass the folder containing
-your numbered sample files (`1.csv`, `2.csv`, …). Each sample has 561 input
-features in the original order. The model selects the 310 clean features itself.
+From the repository root, install the shared evaluation dependencies:
 
 ```powershell
 python -m pip install -r requirements.txt
-python infer.py path/to/evaluation/data
 ```
 
-By default, the script loads `models/activity_svm_310.npz`, trained on all 7,209 records
-from A and B. It writes one predicted label per line to `results.txt` and one
-prediction time in seconds per line to `time.txt`, both in the working directory.
+The shared loader in `src.data` returns the original 561 features and labels.
+The common 310-feature subset is defined in `configs/feature_subset.json`;
+`src.features.select_features` applies it. The evaluation harness and inference
+runner apply this subset before calling a model, so model pipelines receive 310
+features. For a model trained outside the harness, apply `select_features`
+before fitting as well. Any additional learned preprocessing belongs inside
+the estimator's `fit` workflow.
 
-## How the classifier works
+## Add and evaluate a model
 
-The shared feature selection is defined in `configs/feature_subset.json`. Model
-pipelines should import `FEATURES` or `select_features` from `src.features`
-instead of maintaining separate feature-index lists.
-
-The model is a **hierarchical support vector machine (SVM)**. An SVM uses
-selected training examples, called support vectors, to learn the boundary
-between classes. Here, specialized SVMs answer smaller classification questions
-using the 310 zero-based features 0–14 and 266–560, inclusive.
-
-1. **Activity group.** Nine motion and orientation features route each sample
-   to locomotion, sitting/standing, or lying. Lying is already a final label.
-2. **Locomotion.** For a moving sample, a second stage distinguishes walking,
-   walking upstairs and walking downstairs. Both this stage and the first use
-   Gaussian radial basis function (RBF) kernels, which assign greater
-   similarity to samples that are closer in feature space.
-3. **Sitting or standing.** For this pair, a binary SVM compares overall
-   sensor readings and gives extra weight to device orientation. It compares
-   the last three orientation features at two scales so that both small and
-   broader differences in tilt influence the decision.
-
-Each stage learns its scaling from its own training examples. The posture
-stage also learns which features best separate sitting and standing.
-
-## Cross-device evaluation
-
-| Model | A → B | B → A | Mean accuracy |
-| --- | ---: | ---: | ---: |
-| RBF SVM, 440 features (main leaderboard) | 97.31% | 97.53% | 97.42% |
-| Histogram gradient boosting, 310 features | 98.00% | 98.34% | 98.17% |
-| Hierarchical SVM, 310 features | 98.95% | 99.00% | 98.97% |
-
-The mean gives both directions equal weight and uses unrounded accuracies.
-Internal four-fold experiments on Device A informed the kernel settings.
-The A → B result therefore tests those settings on the device held out during
-development. The B → A result uses a fresh fit on B and evaluates on the
-device used for development. Hidden-test accuracy is unknown.
-
-Reproduce both cross-device evaluations from the repository root.
-
-```powershell
-python -m src.lodo_eval src.pipelines.activity_svm_310
-python -m src.lodo_eval src.pipelines.hgb_310
-```
-
-To regenerate the saved model on both devices, run the training module.
-
-```powershell
-python -m src.train_activity_svm
-```
-
-## Histogram gradient boosting
-
-To use the saved HGB model on the same numbered CSVs, pass `--model hgb`.
-
-```powershell
-python infer.py path/to/evaluation/data --model hgb
-```
-
-The repository includes `models/hgb_310.pkl`, trained on both devices with
-Python 3.13 and scikit-learn 1.10.0. Use the pinned dependencies in
-`requirements.txt` to load it. This model had the highest mean accuracy of the
-nine candidates in `results/model_comparison_310.csv`. The per-device metrics
-and confusion matrices are in `results/cross_device_hgb_310.txt` and
-`results/confusion_hgb_310.png`.
-
-```powershell
-python -m src.compare_models_310
-python -m src.train_final_310
-```
-
-## Model experimentation
-
-To try another model, add a pipeline module under `src/pipelines/` that exposes
-`build()`, returning an estimator with `fit(X, y)` and `predict(X)`. Evaluate it
-with the frozen two-device Leave-One-Device-Out harness:
+Add a module under `src/pipelines/` that exposes `build()`, returning a fresh
+estimator with `fit(X, y)` and `predict(X)` methods. The evaluation harness
+trains on one device and tests on the other in both directions:
 
 ```powershell
 python -m src.lodo_eval src.pipelines.your_model
 ```
 
-Optionally record the metrics in `results/leaderboard.csv`:
+To append the results to the leaderboard:
 
 ```powershell
 python -m src.lodo_eval src.pipelines.your_model --log results/leaderboard.csv --owner NAME --desc "MODEL DESCRIPTION"
 ```
 
-## Dataset Protection
+The harness reports accuracy, sitting/standing macro-F1, and confusion matrices.
+Each direction fits a fresh model, so learned preprocessing and feature
+selection must be implemented within the estimator's `fit` workflow.
 
-The raw dataset under `data/raw/` is protected against accidental edits in three ways:
+## Competition inference with Docker
 
-1. **Read-Only file attributes (Windows):** Files in `data/raw/` are marked Read-Only (`+R`), so scripts or editors cannot overwrite them.
-2. **SHA-256 Checksums:** `data/raw/checksums.sha256` stores the original hashes so you can verify integrity anytime.
-3. **Git pre-commit hook & version history:** A local pre-commit hook blocks commits that modify or delete existing files in `data/raw/`. If a file is ever changed, restore it with:
-   ```powershell
-   git checkout -- data/raw/
-   ```
+The Docker image is for competition inference, not model evaluation. Build it
+from your model branch so the branch's inference module and model artifact are
+included:
 
-To re-apply the read-only lock, install the Git hook on a new clone, or verify checksums, run:
+```powershell
+docker build -t har-infer .
+docker run --rm --network none `
+  -e HAR_MODEL_MODULE=src.pipelines.your_model `
+  -v path/to/input:/data `
+  -v path/to/output:/out `
+  har-infer
+```
+
+The default model module is `src.pipelines.model`. A model branch should
+provide that module (or set `HAR_MODEL_MODULE`) with a `load_model()` function
+that returns an object implementing `predict(X)` for 310-feature inputs.
+Numbered 561-feature input CSVs are read from `/data`; the runner selects the
+common 310 features, then writes `results.txt` and `time.txt` to `/out`.
+
+## Submission utilities
+
+`tools/make_mock_data.py` creates numbered single-record CSVs from the labeled
+data for local testing. `tools/check_submission.py` validates `results.txt` and
+`time.txt` against the project submission format. These utilities do not select
+or load a model.
+
+## Dataset protection
+
+The raw dataset under `data/raw/` is protected against accidental edits:
+
+1. On Windows, files are marked read-only.
+2. `data/raw/checksums.sha256` records their SHA-256 hashes.
+3. A local Git pre-commit hook blocks changes to existing raw dataset files.
+
+Run the following to verify checksums, re-apply read-only attributes, or install
+the hook on a new clone:
+
 ```powershell
 .\scripts\protect_dataset.ps1
 ```

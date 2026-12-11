@@ -1,62 +1,95 @@
-"""Predict HAR activity labels for numerically ordered, single-record CSV files."""
+"""Run a branch-provided HAR model on numbered single-record CSV files."""
 import argparse
-import pickle
+import csv
+import importlib
+import os
 import time
 from pathlib import Path
+
 import numpy as np
-from src.pipelines.activity_svm_310 import ActivitySVM
+from src.features import select_features
+
 
 N_FEATURES = 561
+N_CLASSES = 6
+
 
 def read_sample(path):
-    """Row of 561 features; tolerates an optional header row and extra trailing (label) columns."""
-    with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if not line:
+    with path.open(newline="") as stream:
+        for row in csv.reader(stream):
+            if not row or all(not value.strip() for value in row):
                 continue
-            parts = [p.strip() for p in line.split(",")]
-            if parts[:3] == ["0", "1", "2"] and parts == [str(i) for i in range(len(parts))] \
-                    or parts[-1] == "target":
-                continue  # header with numeric/'target' column names
+            row = [value.strip() for value in row]
+            if row[:N_FEATURES] == [str(index) for index in range(N_FEATURES)]:
+                continue
             try:
-                vals = [float(p) for p in parts]
+                values = [float(value) for value in row]
             except ValueError:
-                continue  # header
-            return np.asarray(vals[:N_FEATURES], dtype=np.float64)
+                continue
+            if len(values) < N_FEATURES:
+                raise ValueError(
+                    f"{path} has {len(values)} values; expected at least {N_FEATURES}"
+                )
+            return np.asarray(values[:N_FEATURES], dtype=np.float64)
     raise ValueError(f"no data in {path}")
 
-MODEL_DIR = Path(__file__).resolve().parent / "models"
 
-def load_model(name="svm"):
-    if name == "svm":
-        return ActivitySVM.load(MODEL_DIR / "activity_svm_310.npz")
-    if name == "hgb":
-        with (MODEL_DIR / "hgb_310.pkl").open("rb") as f:
-            return pickle.load(f)
-    raise ValueError(f"Unknown model {name!r}")
+def load_model(module_name):
+    module = importlib.import_module(module_name)
+    loader = getattr(module, "load_model", None)
+    if not callable(loader):
+        raise AttributeError(f"{module_name} must define load_model()")
+    model = loader()
+    if not callable(getattr(model, "predict", None)):
+        raise TypeError(f"{module_name}.load_model() must return an object with predict()")
+    return model
 
-def predict(model, x):
-    return int(model.predict(x.reshape(1, -1))[0])
+
+def predict(model, sample):
+    prediction = model.predict(select_features(sample.reshape(1, -1)))
+    if len(prediction) != 1:
+        raise ValueError("model must return exactly one prediction per sample")
+    label = int(prediction[0])
+    if not 0 <= label < N_CLASSES:
+        raise ValueError(f"model returned invalid activity label {label}; expected 0-5")
+    return label
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("data_dir", nargs="?", type=Path, default=Path("data"))
-    parser.add_argument("--model", choices=("svm", "hgb"), default="svm")
+    parser.add_argument(
+        "--model-module",
+        default=os.environ.get("HAR_MODEL_MODULE", "src.pipelines.model"),
+        help="module that defines load_model()",
+    )
+    parser.add_argument("--data-dir", type=Path, default=Path("/data"))
+    parser.add_argument("--output-dir", type=Path, default=Path("/out"))
     args = parser.parse_args()
-    data_dir = args.data_dir
-    files = sorted((p for p in data_dir.glob("*.csv") if p.stem.isdigit()), key=lambda p: int(p.stem))
-    model = load_model(args.model)
-    preds, times = [], []
-    for p in files:
-        x = read_sample(p)
-        t0 = time.perf_counter()
-        preds.append(predict(model, x))
-        times.append(time.perf_counter() - t0)
-    with open("results.txt", "w") as f:
-        f.write("\n".join(map(str, preds)) + ("\n" if preds else ""))
-    with open("time.txt", "w") as f:
-        f.write("\n".join(f"{t:.3f}" for t in times) + ("\n" if times else ""))
+
+    files = sorted(
+        (path for path in args.data_dir.glob("*.csv") if path.stem.isdigit()),
+        key=lambda path: int(path.stem),
+    )
+    if not files:
+        raise FileNotFoundError(f"no numbered CSV samples found in {args.data_dir}")
+
+    model = load_model(args.model_module)
+    predictions = []
+    durations = []
+    for path in files:
+        sample = read_sample(path)
+        start = time.perf_counter()
+        predictions.append(predict(model, sample))
+        durations.append(time.perf_counter() - start)
+
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    (args.output_dir / "results.txt").write_text(
+        "\n".join(map(str, predictions)) + "\n"
+    )
+    (args.output_dir / "time.txt").write_text(
+        "\n".join(f"{duration:.3f}" for duration in durations) + "\n"
+    )
+
 
 if __name__ == "__main__":
     main()
