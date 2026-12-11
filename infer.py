@@ -1,5 +1,7 @@
 """Predict HAR activity labels for numerically ordered, single-record CSV files."""
-import sys, time
+import argparse
+import pickle
+import time
 from pathlib import Path
 import numpy as np
 from src.pipelines.activity_svm_310 import ActivitySVM
@@ -24,17 +26,27 @@ def read_sample(path):
             return np.asarray(vals[:N_FEATURES], dtype=np.float64)
     raise ValueError(f"no data in {path}")
 
-def load_model():
-    path = Path(__file__).resolve().parent / "models" / "activity_svm_310.npz"
-    return ActivitySVM.load(path)
+MODEL_DIR = Path(__file__).resolve().parent / "models"
+
+def load_model(name="svm"):
+    if name == "svm":
+        return ActivitySVM.load(MODEL_DIR / "activity_svm_310.npz")
+    if name == "hgb":
+        with (MODEL_DIR / "hgb_310.pkl").open("rb") as f:
+            return pickle.load(f)
+    raise ValueError(f"Unknown model {name!r}")
 
 def predict(model, x):
     return int(model.predict(x.reshape(1, -1))[0])
 
 def main():
-    data_dir = Path(sys.argv[1] if len(sys.argv) > 1 else "data")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("data_dir", nargs="?", type=Path, default=Path("data"))
+    parser.add_argument("--model", choices=("svm", "hgb"), default="svm")
+    args = parser.parse_args()
+    data_dir = args.data_dir
     files = sorted((p for p in data_dir.glob("*.csv") if p.stem.isdigit()), key=lambda p: int(p.stem))
-    model = load_model()
+    model = load_model(args.model)
     preds, times = [], []
     for p in files:
         x = read_sample(p)

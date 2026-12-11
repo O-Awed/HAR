@@ -1,0 +1,52 @@
+# hgb_310 cross-device results
+mean accuracy = 0.9817   mean macro-F1 = 0.9819
+
+## Train A -> test B
+accuracy = 0.9800   macro-F1 = 0.9798
+
+Confusion matrix (rows = true, cols = predicted; order Walking, Upstairs, Downstairs, Sitting, Standing, Laying)
+[[591   3   2   0   1   0]
+ [  1 559   5   0   0   0]
+ [  4   5 499   0   0   0]
+ [  0   0   0 590  28   0]
+ [  0   0   0  23 591   0]
+ [  0   0   0   0   0 703]]
+
+              precision    recall  f1-score   support
+
+     Walking     0.9916    0.9899    0.9908       597
+    Upstairs     0.9859    0.9894    0.9876       565
+  Downstairs     0.9862    0.9823    0.9842       508
+     Sitting     0.9625    0.9547    0.9586       618
+    Standing     0.9532    0.9625    0.9579       614
+      Laying     1.0000    1.0000    1.0000       703
+
+    accuracy                         0.9800      3605
+   macro avg     0.9799    0.9798    0.9798      3605
+weighted avg     0.9801    0.9800    0.9800      3605
+
+
+## Train B -> test A
+accuracy = 0.9834   macro-F1 = 0.9840
+
+Confusion matrix (rows = true, cols = predicted; order Walking, Upstairs, Downstairs, Sitting, Standing, Laying)
+[[590   2   6   0   0   0]
+ [  1 523   0   0   0   0]
+ [  4   1 505   0   0   0]
+ [  0   1   0 598  21   3]
+ [  0   0   0  21 675   0]
+ [  0   0   0   0   0 653]]
+
+              precision    recall  f1-score   support
+
+     Walking     0.9916    0.9866    0.9891       598
+    Upstairs     0.9924    0.9981    0.9952       524
+  Downstairs     0.9883    0.9902    0.9892       510
+     Sitting     0.9661    0.9599    0.9630       623
+    Standing     0.9698    0.9698    0.9698       696
+      Laying     0.9954    1.0000    0.9977       653
+
+    accuracy                         0.9834      3604
+   macro avg     0.9839    0.9841    0.9840      3604
+weighted avg     0.9833    0.9834    0.9833      3604
+

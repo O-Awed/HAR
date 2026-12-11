@@ -26,7 +26,7 @@ python -m pip install -r requirements.txt
 python infer.py path/to/evaluation/data
 ```
 
-The script loads `models/activity_svm_310.npz`, trained on all 7,209 records
+By default, the script loads `models/activity_svm_310.npz`, trained on all 7,209 records
 from A and B. It writes one predicted label per line to `results.txt` and one
 prediction time in seconds per line to `time.txt`, both in the working directory.
 
@@ -56,7 +56,7 @@ stage also learns which features best separate sitting and standing.
 | Model | A → B | B → A | Mean accuracy |
 | --- | ---: | ---: | ---: |
 | RBF SVM, 440 features (main leaderboard) | 97.31% | 97.53% | 97.42% |
-| Histogram gradient boosting, 310 features (`origin/hgb-310`) | 98.00% | 98.34% | 98.17% |
+| Histogram gradient boosting, 310 features | 98.00% | 98.34% | 98.17% |
 | Hierarchical SVM, 310 features | 98.95% | 99.00% | 98.97% |
 
 The mean gives both directions equal weight and uses unrounded accuracies.
@@ -69,12 +69,33 @@ Reproduce both cross-device evaluations from the repository root.
 
 ```powershell
 python -m src.lodo_eval src.pipelines.activity_svm_310
+python -m src.lodo_eval src.pipelines.hgb_310
 ```
 
 To regenerate the saved model on both devices, run the training module.
 
 ```powershell
 python -m src.train_activity_svm
+```
+
+## Histogram gradient boosting
+
+To use the saved HGB model on the same numbered CSVs, pass `--model hgb`.
+
+```powershell
+python infer.py path/to/evaluation/data --model hgb
+```
+
+The repository includes `models/hgb_310.pkl`, trained on both devices with
+Python 3.13 and scikit-learn 1.10.0. Use the pinned dependencies in
+`requirements.txt` to load it. This model had the highest mean accuracy of the
+nine candidates in `results/model_comparison_310.csv`. The per-device metrics
+and confusion matrices are in `results/cross_device_hgb_310.txt` and
+`results/confusion_hgb_310.png`.
+
+```powershell
+python -m src.compare_models_310
+python -m src.train_final_310
 ```
 
 ## Model experimentation
