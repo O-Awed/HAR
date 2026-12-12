@@ -7,3 +7,4 @@ src.pipelines.mlp_domain_randomization,Abdallah,310-feature PyTorch MLP with per
 src.pipelines.hgb_310,Kyrillos,HistGB on 310 clean feats (0-14 + 266-560),98.00,98.34,98.17,98.00,0.9623,
 src.pipelines.activity_svm_310,Kyrillos,Hierarchical SVM on 310 clean features with a motion and orientation kernel for posture,98.95,99.00,98.97,98.95,0.9752,
 src.pipelines.activity_svm_310_eps005,Omar,Hierarchical SVM on 310 clean features with log floor eps=5e-2 for noise/shift robustness,98.56,98.67,98.61,98.56,0.9658,0.001364
+src.pipelines.peter_robust_hier_svm,Peter,Hierarchical SVM on 310 clean features with log floor eps=0.1 virtual-phone augmentation and smooth orientation kernel,98.72,98.78,98.75,98.72,0.9693,0.000897
