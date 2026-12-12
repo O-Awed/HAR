@@ -15,7 +15,7 @@ INCLUDE_FILES = [
     "results/leaderboard.csv",
 ]
 INCLUDE_DIRS = ["src", "tools"]
-EXCLUDE_PARTS = {"__pycache__", ".git", ".venv", "venv", "mock_data"}
+EXCLUDE_PARTS = {"__pycache__", ".git", ".venv", "venv", "mock"}
 EXCLUDE_SUFFIXES = {".pyc", ".pyo", ".so", ".dylib", ".dll", ".DS_Store"}
 
 

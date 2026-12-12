@@ -28,8 +28,8 @@ deployment/models/*
 .DS_Store
 Thumbs.db
 *.log
-mock_data/
-mock_labels.txt
+data/mock/
+data/mock_labels.txt
 results.txt
 time.txt
 
