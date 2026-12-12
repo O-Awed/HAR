@@ -19,6 +19,8 @@ data/processed/*
 !data/processed/.gitkeep
 models/*
 !models/.gitkeep
+deployment/models/*
+!deployment/models/.gitkeep
 
 # IDE / OS
 .vscode/

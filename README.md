@@ -5,6 +5,10 @@ human-activity recognition models. It contains the shared dataset, a cross-devic
 evaluation harness, submission utilities, and a leaderboard of model results.
 No classifier, trained model, or model-specific feature selection is included.
 
+## Hugging Face demo
+
+Try the deployed [Human Activity Recognition app](https://huggingface.co/spaces/Abdallahs-Code/HAR).
+
 ## Repository structure
 
 ```text
@@ -13,6 +17,7 @@ HAR/
 │   ├── raw/                 # Immutable labeled Device_A and Device_B datasets
 │   └── processed/           # Optional generated data (ignored by Git)
 ├── docs/                    # Project specification
+├── deployment/              # Hugging Face Gradio Space files
 ├── models/                  # Place model artifacts here for inference builds
 ├── notebooks/               # Experiments
 ├── results/
