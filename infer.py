@@ -58,12 +58,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--model-module",
-        default=os.environ.get("HAR_MODEL_MODULE", "src.pipelines.model"),
+        default=os.environ.get("HAR_MODEL_MODULE", "src.pipelines.peter_robust_hier_svm"),
         help="module that defines load_model()",
     )
-    parser.add_argument("--data-dir", type=Path, default=Path("/data"))
-    parser.add_argument("--output-dir", type=Path, default=Path("/out"))
+    parser.add_argument("data_dir_pos", nargs="?", type=Path, help="evaluation data directory (python infer.py /path/to/data)")
+    parser.add_argument("--data-dir", type=Path, default=None)
+    parser.add_argument("--output-dir", type=Path, default=None)
     args = parser.parse_args()
+    if args.data_dir is None:
+        args.data_dir = args.data_dir_pos if args.data_dir_pos is not None else Path("/data")
+    if args.output_dir is None:
+        args.output_dir = Path(".") if args.data_dir_pos is not None else Path("/out")
 
     files = sorted(
         (path for path in args.data_dir.glob("*.csv") if path.stem.isdigit()),
