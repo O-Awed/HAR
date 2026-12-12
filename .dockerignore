@@ -5,3 +5,5 @@ __pycache__
 **/__pycache__
 *.py[cod]
 data/processed/
+*.so
+code_*.zip
