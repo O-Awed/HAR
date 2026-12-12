@@ -104,3 +104,30 @@ the hook on a new clone:
 ```powershell
 .\scripts\protect_dataset.ps1
 ```
+
+## Branch: `peter/robust-hier-svm` (Submission-Ready Robust Hierarchical SVM + C99)
+
+- **LODO Accuracy:** `98.75%` (A→B `98.72%`, B→A `98.78%`, Sit/Stand F1 `0.9693`)
+- **Single-sample latency:** `0.146 ms/sample` with C99 `ctypes` (`0.386 ms/sample` pure-NumPy fallback), 100% prediction parity across all 7,209 samples.
+
+### Train, compile (optional), verify, and package
+
+```bash
+# 1. Train and save models/peter_robust_hier_svm.npz (trained on Device_A + Device_B)
+python -m src.train_peter_robust_hier_svm
+
+# 2. (Optional locally; done automatically inside Dockerfile) Compile portable C99 accelerator
+gcc -O3 -shared -fPIC src/c/hier_svm_infer.c -o src/c/hier_svm_infer.so -lm
+python tools/verify_c_parity.py
+
+# 3. Run inference (PDF positional CLI or Docker flags)
+python infer.py /path/to/data
+python infer.py --data-dir /path/to/data --output-dir /path/to/out
+
+# 4. Build and run offline Docker container
+docker build -t har-infer .
+docker run --rm --network none -v "$PWD/mock_data:/data" -v "$PWD/out:/out" har-infer
+
+# 5. Package code_<team_number>.zip (excludes raw data and host .so binaries)
+python tools/package_submission.py <team_number>
+```

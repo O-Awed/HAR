@@ -5,14 +5,15 @@ Improvements over the baseline hierarchical SVM:
 2. Virtual-phone domain randomization during training (per-feature gain/offset + Gaussian noise,
    strictly inside fit()) builds invariance to unseen-device calibration shifts.
 3. Broader multi-scale orientation kernel (0.025, 0.08) avoids collapse under gravity-angle drift.
-4. Pure NumPy inference (no sklearn/PyTorch needed at test time) with float64 support vectors.
+4. Pure NumPy inference with optional compiled C99 (ctypes) acceleration for single-sample speed.
 """
+import ctypes
 from dataclasses import dataclass, fields
 from pathlib import Path
 
 import numpy as np
 
-from src.features import select_features
+from src.features import FEATURES_ARRAY, select_features
 
 GATE_COLUMNS = np.r_[3:9, 307:310]
 STAGES = ("gate", "movement", "posture")
@@ -23,7 +24,33 @@ AUG_COPIES = 1
 AUG_GAIN_STD = 0.04
 AUG_OFFSET_STD = 0.02
 AUG_NOISE_STD = 0.015
-MODEL_PATH = Path(__file__).resolve().parents[2] / "models" / "peter_robust_hier_svm.npz"
+ROOT = Path(__file__).resolve().parents[2]
+MODEL_PATH = ROOT / "models" / "peter_robust_hier_svm.npz"
+C_LIB_PATH = ROOT / "src" / "c" / "hier_svm_infer.so"
+
+_DOUBLE_P = ctypes.POINTER(ctypes.c_double)
+_INT_P = ctypes.POINTER(ctypes.c_int)
+
+
+def _load_c_fn():
+    if not C_LIB_PATH.is_file():
+        return None
+    try:
+        lib = ctypes.CDLL(str(C_LIB_PATH))
+        fn = lib.predict_hier_svm_one
+        fn.restype = ctypes.c_int
+        fn.argtypes = [
+            _DOUBLE_P, _INT_P, _INT_P, ctypes.c_double,
+            _DOUBLE_P, _DOUBLE_P, _DOUBLE_P, _DOUBLE_P, _DOUBLE_P, _DOUBLE_P, _INT_P, ctypes.c_int,
+            _DOUBLE_P, _DOUBLE_P, _DOUBLE_P, _DOUBLE_P, _DOUBLE_P, _DOUBLE_P, _INT_P, ctypes.c_int,
+            _DOUBLE_P, _DOUBLE_P, _DOUBLE_P, _DOUBLE_P, _DOUBLE_P, _DOUBLE_P, _INT_P, ctypes.c_int,
+        ]
+        return fn
+    except OSError:
+        return None
+
+
+_C_PREDICT_ONE = _load_c_fn()
 
 
 def log_signal(X):
@@ -122,17 +149,53 @@ def fit_stage(name, X, y):
         bias[column] = model.intercept_[0]
     support = np.any(coef != 0, axis=1)
     return Stage(
-        center=center,
-        scale=scale,
-        weight=weight,
-        vectors=data[support],
-        coef=coef[support],
-        bias=bias,
-        labels=labels,
+        center=np.ascontiguousarray(center, dtype=np.float64),
+        scale=np.ascontiguousarray(scale, dtype=np.float64),
+        weight=np.ascontiguousarray(weight, dtype=np.float64),
+        vectors=np.ascontiguousarray(data[support], dtype=np.float64),
+        coef=np.ascontiguousarray(coef[support], dtype=np.float64),
+        bias=np.ascontiguousarray(bias, dtype=np.float64),
+        labels=np.ascontiguousarray(labels, dtype=np.int32),
     )
 
 
 class PeterRobustHierSVM:
+    def __init__(self, use_c=True):
+        self.use_c = use_c
+        self._c_args = None
+
+    def _prepare_c(self):
+        if not self.use_c or _C_PREDICT_ONE is None:
+            self._c_args = None
+            return
+        self._feat_i32 = np.ascontiguousarray(FEATURES_ARRAY, dtype=np.int32)
+        self._gate_i32 = np.ascontiguousarray(GATE_COLUMNS, dtype=np.int32)
+        args = [
+            self._feat_i32.ctypes.data_as(_INT_P),
+            self._gate_i32.ctypes.data_as(_INT_P),
+            float(LOG_EPS),
+        ]
+        for name in STAGES:
+            st = getattr(self, name)
+            st.center = np.ascontiguousarray(st.center, dtype=np.float64)
+            st.scale = np.ascontiguousarray(st.scale, dtype=np.float64)
+            st.weight = np.ascontiguousarray(st.weight, dtype=np.float64)
+            st.vectors = np.ascontiguousarray(st.vectors, dtype=np.float64)
+            st.coef = np.ascontiguousarray(st.coef, dtype=np.float64)
+            st.bias = np.ascontiguousarray(st.bias, dtype=np.float64)
+            st.labels = np.ascontiguousarray(st.labels, dtype=np.int32)
+            args.extend([
+                st.center.ctypes.data_as(_DOUBLE_P),
+                st.scale.ctypes.data_as(_DOUBLE_P),
+                st.weight.ctypes.data_as(_DOUBLE_P),
+                st.vectors.ctypes.data_as(_DOUBLE_P),
+                st.coef.ctypes.data_as(_DOUBLE_P),
+                st.bias.ctypes.data_as(_DOUBLE_P),
+                st.labels.ctypes.data_as(_INT_P),
+                int(len(st.vectors)),
+            ])
+        self._c_args = tuple(args)
+
     def fit(self, X, y):
         X = select_features(X)
         y = np.asarray(y)
@@ -144,16 +207,26 @@ class PeterRobustHierSVM:
         self.gate = fit_stage("gate", X, groups)
         self.movement = fit_stage("movement", X[movement], y[movement])
         self.posture = fit_stage("posture", X[posture], y[posture])
+        self._prepare_c()
         return self
 
     def predict(self, X):
-        X = select_features(X)
-        labels = self.gate.predict("gate", X)
+        X_arr = np.asarray(X, dtype=np.float64)
+        if (
+            self._c_args is not None
+            and X_arr.ndim == 2
+            and X_arr.shape == (1, 561)
+        ):
+            row = np.ascontiguousarray(X_arr[0], dtype=np.float64)
+            pred = _C_PREDICT_ONE(row.ctypes.data_as(_DOUBLE_P), *self._c_args)
+            return np.array([pred], dtype=np.int64)
+        X_sel = select_features(X_arr)
+        labels = self.gate.predict("gate", X_sel)
         movement, posture = labels == 0, labels == 3
         if np.any(movement):
-            labels[movement] = self.movement.predict("movement", X[movement])
+            labels[movement] = self.movement.predict("movement", X_sel[movement])
         if np.any(posture):
-            labels[posture] = self.posture.predict("posture", X[posture])
+            labels[posture] = self.posture.predict("posture", X_sel[posture])
         return labels
 
     def save(self, path=MODEL_PATH):
@@ -167,14 +240,15 @@ class PeterRobustHierSVM:
         np.savez_compressed(path, **arrays)
 
     @classmethod
-    def load(cls, path=MODEL_PATH):
-        model = cls()
+    def load(cls, path=MODEL_PATH, use_c=True):
+        model = cls(use_c=use_c)
         with np.load(path, allow_pickle=False) as state:
             for name in STAGES:
                 stage = Stage(
                     **{f.name: state[f"{name}_{f.name}"] for f in fields(Stage)}
                 )
                 setattr(model, name, stage)
+        model._prepare_c()
         return model
 
 
