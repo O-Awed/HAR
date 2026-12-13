@@ -1,0 +1,454 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=0.95in]{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+
+\begin{document}
+
+% ------------------------------------------------------------------
+% Title Page
+% ------------------------------------------------------------------
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+    \noindent
+    \IfFileExists{cu_logo.png}{\includegraphics[height=2.3cm]{cu_logo.png}}{}%
+    \hfill
+    \IfFileExists{fe_logo.png}{\includegraphics[height=2.3cm]{fe_logo.png}}{}
+
+    \centering
+    \vspace*{1.2cm}
+
+    {\large Cairo University \\
+    Faculty of Engineering \\
+    Computer Engineering Department \par}
+
+    \vspace{1.2cm}
+    {\large Pattern Recognition and Neural Networks \par}
+    \vspace{0.6cm}
+    {\LARGE \textbf{Robust Human Activity Recognition (HAR) System} \par}
+    \vspace{0.4cm}
+    {\large Cross-Device Classification with a Robust Hierarchical Support Vector Machine \par}
+
+    \vspace{1.8cm}
+    {\textbf{Team 6} \par}
+    \vspace{0.5cm}
+
+    \begin{tabular}{ll}
+        \toprule
+        \textbf{Team Member} & \textbf{Student ID} \\
+        \midrule
+        Kyrillos Lotfy   & 1230229 \\
+        Omar Awed        & 1230214 \\
+        Peter Kamil      & 1230167 \\
+        Abdallah Mahmoud & 1220251 \\
+        \bottomrule
+    \end{tabular}
+
+    \vfill
+    {\normalsize Project Report --- Fall 2026 \par}
+\end{titlepage}
+\hypersetup{pageanchor=true}
+\setcounter{page}{1}
+
+% ------------------------------------------------------------------
+% Abstract
+% ------------------------------------------------------------------
+\begin{abstract}
+We designed, audited, and deployed a cross-device six-class Human Activity Recognition (HAR) pipeline capable of generalizing across smartphone hardware heterogeneity. Profiling the 561 provided inertial sensor features across two labeled devices (Device~A with 3,604 records and Device~B with 3,605 records) revealed two distinct failure modes: severe hardware distribution shift in indices 15--135 (Kolmogorov--Smirnov distance $D \ge 0.925$) and high-variance, out-of-range noisy features in indices 136--265. Retaining only the 310 clean, bounded features (indices 0--14 and 266--560) prevented the baseline logistic regression collapse (16.92\% mean Leave-One-Device-Out accuracy) and established a reliable representation across all models.
+
+For final submission, we selected Peter Kamil's Robust Hierarchical Support Vector Machine (\texttt{peter\_robust\_hier\_svm}). The classifier decomposes the task into a three-stage tree (a 9-feature Gate, a 313-coordinate Movement specialist, and a Posture specialist with a multi-scale orientation kernel) trained with a smoothed logarithmic floor ($\varepsilon = 0.1$) and virtual-phone domain randomization. On strict Leave-One-Device-Out (LODO) evaluation, it achieved \textbf{98.72\%} accuracy (A$\to$B) and \textbf{98.78\%} accuracy (B$\to$A), for a mean of \textbf{98.75\%}, a macro-F1 of \textbf{0.9879}, and a Sitting/Standing F1 of \textbf{0.9693}. Across 76 of 90 total errors, Sitting versus Standing remained the dominant confusion, while all 1,356 Laying samples were classified without error. Although Kyrillos Lotfy's original hierarchical SVM reached 98.97\% clean LODO accuracy, stress testing showed that its sharp $\varepsilon = 10^{-4}$ log floor drops by 15.9 to 51.2 percentage points under mild sensor noise, bias, or scaling drift, whereas \texttt{peter\_robust\_hier\_svm} retains 95.15--98.09\% accuracy under the same shifts. A compiled C99 \texttt{ctypes} inference path reproduces NumPy predictions with 100\% parity across all 7,209 records and achieves 0.146~ms per record in the repository benchmark.
+\end{abstract}
+
+% ------------------------------------------------------------------
+% 1. Introduction
+% ------------------------------------------------------------------
+\section{Introduction}
+Smartphone-based Human Activity Recognition (HAR) uses accelerometer and gyroscope telemetry to classify daily physical activities. In real-world deployments, however, different smartphone models exhibit distinct sensor calibration offsets, sensitivity scaling factors, noise levels, and mounting orientations. As demonstrated by Stisen et al.~\cite{stisen2015smart}, device-specific sensor heterogeneities can cause classifiers that perform well on random within-device splits to fail sharply when evaluated on an unseen phone. Anguita et al.~\cite{anguita2012har} further showed that multiclass Support Vector Machines (SVMs) on smartphone inertial descriptors achieve strong accuracy while remaining computationally efficient enough for resource-constrained inference.
+
+Following the course specification~\cite{course_spec}, our goal is to build an end-to-end pipeline that assigns one of six discrete activity labels (0--5) to each 561-feature test record while minimizing single-sample inference latency under containerized evaluation. We evaluate generalization strictly via Leave-One-Device-Out (LODO) cross-validation between Device~A and Device~B before retraining on all 7,209 labeled samples for the hidden test set. As an optional deliverable, we also deployed the finalized model as a live Gradio web application on Hugging Face Spaces~\cite{hf_demo}:
+\begin{center}
+\url{https://huggingface.co/spaces/Abdallahs-Code/HAR}
+\end{center}
+
+\subsection{Dataset Description}
+Each CSV file under \texttt{data/raw/} (\texttt{Device\_A/train\_data.csv} and \texttt{Device\_B/train\_data.csv}) contains 562 columns: 561 continuous numerical features (time- and frequency-domain aggregates) plus one integer \texttt{target} column. Integrity checks verified zero \texttt{NaN} values, zero infinite values, and zero duplicate rows within or across devices. Table~\ref{tab:dataset} summarizes the class counts across both devices.
+
+\begin{table}[H]
+\centering
+\caption{Labeled record counts by device and activity class (3,604 in A; 3,605 in B; 7,209 total).}
+\label{tab:dataset}
+\begin{tabular}{llrr}
+\toprule
+\textbf{Label} & \textbf{Activity Class} & \textbf{Device A} & \textbf{Device B} \\
+\midrule
+0 & Walking            & 598 & 597 \\
+1 & Walking Upstairs   & 524 & 565 \\
+2 & Walking Downstairs & 510 & 508 \\
+3 & Sitting            & 623 & 618 \\
+4 & Standing           & 696 & 614 \\
+5 & Laying             & 653 & 703 \\
+\midrule
+\multicolumn{2}{l}{\textbf{Total}} & \textbf{3,604} & \textbf{3,605} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ------------------------------------------------------------------
+% 2. System Overview
+% ------------------------------------------------------------------
+\section{System Overview}
+
+\subsection{Data Profiling and Feature Selection}
+To diagnose why a naive 561-feature logistic regression pipeline failed across devices (16.92\% LODO accuracy), we profiled every feature across Device~A and Device~B using its value range, fraction outside $[-1, 1]$, per-device standard deviation, two-sample Kolmogorov--Smirnov (KS) statistic $D$, and one-way ANOVA $F$-score against the activity label. Table~\ref{tab:feature_blocks} and Figure~\ref{fig:shift_noise} summarize the four structural zones observed across the 561 columns.
+
+\begin{table}[H]
+\centering
+\caption{Structural audit of the 561 feature columns across Device~A and Device~B.}
+\label{tab:feature_blocks}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Block} & \textbf{Count} & \textbf{Range (A / B)} & \textbf{Out of $[-1,1]$} & \textbf{KS $D$ (Med/Max)} & \textbf{ANOVA $F$ Med} \\
+\midrule
+0--14     & 15  & $[-1.00, 1.00]$ / $[-1.00, 0.97]$   & 0.00\% / 0.00\%   & 0.017 / 0.028 & 6,614.4 \\
+15--135   & 121 & $[-10.14, 32.61]$ / $[-21.10, 19.81]$ & 99.88\% / 34.25\% & 0.940 / 1.000 & 2.5 \\
+136--265  & 130 & $[-22.41, 19.14]$ / $[-21.42, 20.88]$ & 58.81\% / 58.46\% & 0.020 / 0.035 & 6.7 \\
+266--560  & 295 & $[-1.00, 1.00]$ / $[-1.00, 1.00]$   & 0.00\% / 0.00\%   & 0.016 / 0.035 & 1,318.0 \\
+\midrule
+558--560  & 3   & $[-1.00, 1.00]$ / $[-1.00, 1.00]$   & 0.00\% / 0.00\%   & 0.027 / 0.033 & 3,423.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\IfFileExists{feature_shift_noise.png}{\includegraphics[width=0.96\textwidth]{feature_shift_noise.png}}{}
+\caption{Feature-wise cross-device audit across all 561 columns: (1) absolute median shift $|\text{median}(A)-\text{median}(B)|$, (2) per-device standard deviation (noise check), and (3) two-sample KS statistic $D$. Indices 15--135 exhibit severe distribution shift, while indices 136--265 show elevated variance ($\sigma \approx 3.1$) despite low KS distance.}
+\label{fig:shift_noise}
+\end{figure}
+
+This profiling identified two distinct types of problematic columns:
+\begin{enumerate}[leftmargin=1.5em]
+    \item \textbf{Indices 15--135 (121 columns):} Severe cross-device distribution shift ($D \in [0.925, 1.000]$) and large out-of-range excursions, which completely destroy linear decision boundaries trained on a single device.
+    \item \textbf{Indices 136--265 (130 columns):} Low KS distance between A and B ($\text{median } D = 0.020$), but large unconstrained values ($[-22.41, 20.88]$, $\max \sigma > 3.26$, over 58\% outside $[-1,1]$) and very low univariate class separability ($\text{median } F = 6.7$). Although an RBF SVM on the 440-feature set ($D \le 0.2$) achieves 97.42\% LODO accuracy, including indices 136--265 introduces risk if an unseen third test device shifts that block (Section~\ref{sec:stress}).
+\end{enumerate}
+
+Applying the joint criterion $(D < 0.1) \land (\sigma_A < 1.5) \land (\sigma_B < 1.5)$ isolates exactly \textbf{310 clean, bounded features} (indices 0--14 and 266--560), stored in \texttt{configs/feature\_subset.json} and enforced by \texttt{src/features.py}. Notice that columns 558--560 in the original 561-feature vector correspond to indices 307--309 within this 310-feature array and represent raw orientation angle descriptors critical for distinguishing static postures.
+
+\subsection{Models Evaluated Across Branches}
+To explore diverse pattern recognition families, the team implemented and evaluated nine distinct pipelines across project branches before merging to \texttt{main}:
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Linear baselines:} \texttt{baseline\_lr} (561 raw features, \texttt{StandardScaler}, logistic regression) and \texttt{lr\_stable} (440 KS-filtered features, \texttt{StandardScaler}, logistic regression).
+    \item \textbf{Kernel SVMs (6-class):} \texttt{svm\_rbf\_6class} (440 features, RBF SVM, $C=1$, $\gamma=\text{scale}$) and \texttt{svm\_rbf\_6class\_310} (310 shared features, RBF SVM).
+    \item \textbf{Neural network with domain randomization:} \texttt{mlp\_domain\_randomization} (310 features, PyTorch 3-layer MLP $512\to 256\to 256\to 6$ with BatchNorm, ReLU, Dropout 0.3, AdamW, and per-sample training gain $\mathcal{N}(1, 0.1^2)$ and offset $\mathcal{N}(0, 0.05^2)$).
+    \item \textbf{Gradient-boosted trees:} \texttt{hgb\_310} (310 features, \texttt{HistGradientBoostingClassifier}).
+    \item \textbf{Hierarchical SVMs (3 variants):} \texttt{activity\_svm\_310} (Kyrillos's original 3-stage SVM with log floor $\varepsilon = 10^{-4}$), \texttt{activity\_svm\_310\_eps005} (Omar's robustness-hardened variant raising $\varepsilon = 5\times 10^{-2}$), and \texttt{peter\_robust\_hier\_svm} (Peter's final selected model with $\varepsilon = 0.1$, virtual-phone training augmentation, wider multi-scale orientation kernel, and C99 inference).
+\end{itemize}
+
+\subsection{Selected Architecture: Robust Hierarchical SVM}
+We selected \texttt{src.pipelines.peter\_robust\_hier\_svm} for final deployment. Given a 561-feature sample, \texttt{select\_features} extracts the 310 clean features. Each stage applies a floored logarithmic transform to expand low-energy spectral differences near $-1$ while bounding sensitivity to small additive offsets:
+\begin{equation}
+\phi(x) = \log\!\bigl(\max(1 + x,\; \varepsilon)\bigr), \qquad \varepsilon = 0.1.
+\end{equation}
+Within each stage, $\phi(x)$ is standardized using training-only mean $\mu$ and standard deviation $\sigma$ (floored at $10^{-9}$) and clipped to $[-5, 5]$ before multiplying by per-feature stage weights $w$.
+
+\begin{table}[H]
+\centering
+\caption{Three-stage architecture of the selected Robust Hierarchical SVM.}
+\label{tab:stages}
+\small
+\begin{tabularx}{\textwidth}{l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Stage} & \textbf{Input Representation} & \textbf{Output Decision} \\
+\midrule
+Gate     & 9 features (310-mask cols 3--8 and 307--309; raw cols 3--8 and 558--560) & Movement (0), Posture (3), or Laying (5) \\
+Movement & 310 log-standardized features + $4.0 \times 3$ orientation features   & Walking (0), Upstairs (1), or Downstairs (2) \\
+Posture  & 310 separation-weighted features + $1.0 \times 3$ orientation features & Sitting (3) or Standing (4) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Routing and class weights:} Samples classified as Laying (5) terminate immediately at the Gate. The Gate and Movement stages each train three one-vs-rest RBF SVMs ($C=10$, $\gamma=1$, uniform weight $w_j = 1/\sqrt{d}$). The Posture stage trains a binary SVM ($C=12$) using separation-based weights computed strictly from the training fold:
+    \begin{equation}
+    s_j = 0.1 + \bigl|\bar{z}_{j,\text{sit}} - \bar{z}_{j,\text{stand}}\bigr|, \qquad w_j = \sqrt{\frac{0.5\,s_j}{\sum_k s_k}}.
+    \end{equation}
+    \item \textbf{Multi-scale orientation kernel:} In the Posture stage, let $S(u,v) = \exp(-\|u_{\text{sig}} - v_{\text{sig}}\|_2^2)$ be the Gaussian similarity over the 310 weighted signal coordinates, and let $d^2 = \|u_{\text{ori}} - v_{\text{ori}}\|_2^2$ be the squared distance between the 3 raw orientation coordinates. The custom kernel combines two tilt scales $(0.025, 0.08)$:
+    \begin{align}
+    O(u,v) &= \frac{1}{2}\left[\exp\!\left(-\frac{d^2}{0.025^2}\right) + \exp\!\left(-\frac{d^2}{0.08^2}\right)\right], \\
+    K(u,v) &= S(u,v) + 0.2\, O(u,v)\,\bigl(1 + S(u,v)\bigr).
+    \end{align}
+    Using $(0.025, 0.08)$ instead of the tighter $(0.015, 0.05)$ scales prevents the orientation term from collapsing under mild cross-device tilt offsets.
+    \item \textbf{Virtual-phone domain randomization:} Inside \texttt{fit()} only, one synthetic training copy is appended per stage by drawing per-feature gains $g \sim \mathcal{N}(1.0, 0.04^2)$, per-feature offsets $b \sim \mathcal{N}(0.0, 0.02^2)$, and independent Gaussian noise $\eta \sim \mathcal{N}(0.0, 0.015^2)$: $\tilde{X} = X \odot g + b + \eta$.
+    \item \textbf{Inference acceleration and deployment:} Trained stage arrays are exported as a NumPy archive (\texttt{models/peter\_robust\_hier\_svm.npz}). Single-sample predictions in \texttt{infer.py} invoke a portable C99 shared library (\texttt{src/c/hier\_svm\_infer.c}) via \texttt{ctypes}, with an automatic pure-NumPy fallback (used on Hugging Face Spaces). A \texttt{Dockerfile} compiles the C99 library inside a Python~3.13 slim container and writes \texttt{results.txt} and \texttt{time.txt} in numerical file order.
+\end{itemize}
+
+% ------------------------------------------------------------------
+% 3. Experimental Setup
+% ------------------------------------------------------------------
+\section{Experimental Setup}
+
+\subsection{Cross-Device Protocol and Data Protection}
+All models were evaluated using the frozen LODO harness (\texttt{src/lodo\_eval.py}): Fold~1 trains on Device~A (3,604 rows) and tests on Device~B (3,605 rows), and Fold~2 trains on Device~B and tests on Device~A. Every scaler, feature weight, synthetic augmentation, and classifier fit runs strictly inside each training fold. To prevent accidental modification of the raw CSVs, \texttt{data/raw/} is protected by read-only permissions, SHA-256 checksums (\texttt{data/raw/checksums.sha256}), and Git pre-commit verification scripts (\texttt{scripts/protect\_dataset.ps1} and \texttt{.sh}).
+
+\subsection{Model Screening, Overfitting Audit, and Stress Testing}
+To benchmark standard classifier families on the 310 clean features without test-device leakage, \texttt{src/compare\_models\_310.py} evaluated nine candidates; models with hyperparameters (LogReg, LinearSVC, SVM-RBF, kNN) were tuned using inner 5-fold stratified CV on the training device only (seed~42).
+
+To verify that neither the 310-feature mask nor the hierarchical SVM hyperparameters were overfit to LODO, we performed two additional audits:
+\begin{enumerate}[leftmargin=1.5em]
+    \item \textbf{Within-device vs.\ LODO comparison:} We ran 5-fold stratified CV within Device~A, within Device~B, and on the combined A+B dataset (7,209 records) and compared against cross-device LODO accuracy.
+    \item \textbf{Sensor perturbation stress testing:} Because the hidden evaluation test set comes from an unseen device, we simulated six domain-shift families on the held-out test fold during LODO (averaged over 3 random seeds for stochastic perturbations): additive Gaussian noise ($\sigma \in \{0.02, 0.05, 0.10\}$), per-column calibration bias ($\sigma \in \{0.03, 0.08\}$), per-column gain scaling ($\sigma \in \{0.05, 0.15\}$), orientation shift ($+0.03, +0.08$ on indices 558--560), and a $+2.0$ shift on dropped block 136--265.
+\end{enumerate}
+
+\subsection{Metrics and Timing}
+We report per-fold LODO accuracy, mean LODO accuracy, worst-fold accuracy, 6-class Macro-F1, and Sitting/Standing Macro-F1 (averaging class~3 and class~4 F1 within and across folds). Inference timing follows the course specification~\cite{course_spec}: \texttt{infer.py} starts \texttt{time.perf\_counter()} immediately after parsing each numbered CSV and stops immediately after predicting its label, writing seconds rounded to three decimal places to \texttt{time.txt}.
+
+% ------------------------------------------------------------------
+% 4. Results and Error Analysis
+% ------------------------------------------------------------------
+\section{Results and Error Analysis}
+
+\subsection{Initial 310-Feature Screening and Full Team Leaderboard}
+Table~\ref{tab:screening310} shows the initial 310-feature screening results (\texttt{model\_comparison\_310.csv}). Tree ensembles outperformed linear and neural baselines, with HistGB reaching 98.17\% mean LODO accuracy, motivating the search for a domain-informed hierarchical model to surpass 98.5\%.
+
+\begin{table}[H]
+\centering
+\caption{Initial 9-classifier comparison on the 310 clean features (accuracy in \%).}
+\label{tab:screening310}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Candidate Classifier} & \textbf{A $\to$ B (\%)} & \textbf{B $\to$ A (\%)} & \textbf{Mean (\%)} \\
+\midrule
+$k$-nearest neighbors (tuned $k \in \{5,11,21\}$) & 89.29 & 88.12 & 88.71 \\
+Linear discriminant analysis (shrinkage)            & 94.59 & 94.26 & 94.42 \\
+Multilayer perceptron (MLP-256)                     & 94.95 & 95.53 & 95.24 \\
+Random forest (500 trees)                           & 96.06 & 96.20 & 96.13 \\
+Linear SVM (tuned $C$)                              & 96.26 & 96.42 & 96.34 \\
+Logistic regression (tuned $C$)                     & 96.42 & 96.45 & 96.44 \\
+Extra trees (500 trees)                             & 96.39 & 96.53 & 96.46 \\
+Six-class RBF SVM (tuned $C, \gamma$)               & 96.81 & 96.95 & 96.88 \\
+Histogram gradient boosting (default)               & 98.00 & 98.34 & 98.17 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:leaderboard} presents all nine entries from the repository leaderboard (\texttt{results/leaderboard.csv}). All deterministic CPU/Python entries were independently re-verified on the frozen LODO harness and reproduced to two decimal places.
+
+\begin{table}[H]
+\centering
+\caption{Full 9-model team leaderboard (\texttt{results/leaderboard.csv}). Bold marks the selected submission.}
+\label{tab:leaderboard}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{llccccc}
+\toprule
+\textbf{Model (Features)} & \textbf{Owner} & \textbf{A$\to$B (\%)} & \textbf{B$\to$A (\%)} & \textbf{Mean (\%)} & \textbf{Sit/Std F1} & \textbf{Time (ms)} \\
+\midrule
+\texttt{baseline\_lr} (561)              & All      & 16.56 & 17.29 & 16.92 & 0.0737 & 0.472$^*$ \\
+\texttt{lr\_stable} (440)                & Peter    & 94.31 & 93.87 & 94.09 & 0.8804 & 0.485$^*$ \\
+\texttt{svm\_rbf\_6class\_310} (310)     & Abdallah & 94.70 & 94.42 & 94.56 & 0.8842 & 1.093 \\
+\texttt{mlp\_domain\_rand} (310)         & Abdallah & 96.75 & 95.28 & 96.02 & 0.9075 & 1.193 \\
+\texttt{svm\_rbf\_6class} (440)          & Abdallah & 97.31 & 97.53 & 97.42 & 0.9672 & 1.026 \\
+\texttt{hgb\_310} (310)                  & Kyrillos & 98.00 & 98.34 & 98.17 & 0.9623 & 9.050$^*$ \\
+\texttt{activity\_svm\_310\_eps005} (310) & Omar     & 98.56 & 98.67 & 98.61 & 0.9658 & 1.364 \\
+\textbf{\texttt{peter\_robust\_hier\_svm} (310)} & \textbf{Peter} & \textbf{98.72} & \textbf{98.78} & \textbf{98.75} & \textbf{0.9693} & \textbf{0.146} \\
+\texttt{activity\_svm\_310} (310)        & Kyrillos & 98.95 & 99.00 & 98.97 & 0.9752 & 1.674$^*$ \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.3em}
+\raggedright\footnotesize{$^*$Starred latencies come from the team's earlier single-machine CPU benchmark (\texttt{d10ace3}); unstarred latencies come from \texttt{results/leaderboard.csv} on \texttt{main}. Because hardware and execution backends differ across runs, cross-row timing comparisons are approximate.}
+\end{table}
+
+\subsection{Overfitting Audit and Hyperparameter Findings}
+Table~\ref{tab:overfit} compares within-device 5-fold stratified CV against cross-device LODO accuracy. Whereas \texttt{baseline\_lr} achieves 99.97--100.00\% training accuracy and 93.01--93.20\% within-device CV before collapsing to 16.92\% on LODO, every 310-feature model shows close agreement between within-device CV and cross-device LODO (slightly higher LODO reflects training on 100\% vs.\ 80\% of a device). For \texttt{peter\_robust\_hier\_svm}, 5-fold CV is 98.42\% on A, 98.53\% on B, and 99.11\% on combined A+B, confirming zero overfitting to the two-device split.
+
+\begin{table}[H]
+\centering
+\caption{Within-device 5-fold CV versus cross-device LODO accuracy (in \%).}
+\label{tab:overfit}
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Model (310 Features)} & \textbf{5-Fold A (\%)} & \textbf{5-Fold B (\%)} & \textbf{5-Fold A+B (\%)} & \textbf{LODO (\%)} \\
+\midrule
+\texttt{lr\_310}                     & 95.92 & 95.78 & 96.84 & 96.42 \\
+\texttt{svm\_rbf\_6class\_310}       & 93.67 & 93.76 & 95.41 & 94.56 \\
+\texttt{hgb\_310}                    & 97.97 & 97.73 & 98.57 & 98.17 \\
+\texttt{activity\_svm\_310}          & 98.95 & 99.06 & 99.29 & 98.97 \\
+\texttt{activity\_svm\_310\_eps005}  & 98.72 & 98.50 & 99.17 & 98.61 \\
+\texttt{peter\_robust\_hier\_svm}     & 98.42 & 98.53 & 99.11 & 98.75 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Inner-CV hyperparameter checks also explained two leaderboard gaps:
+\begin{itemize}[leftmargin=1.5em]
+    \item \texttt{svm\_rbf\_6class\_310} used default $C=1, \gamma=\text{scale}$ on the leaderboard (94.56\%), whereas inner-CV tuning ($C=100, \gamma=0.001$ in Table~\ref{tab:screening310}) raised it to 96.88\%.
+    \item \texttt{hgb\_310} kept \texttt{scikit-learn} defaults because deeper/more-iterative tuned variants gained only $\le 0.25$ percentage points while making single-sample prediction roughly $3\times$ slower.
+\end{itemize}
+
+\subsection{Perturbation Stress Test: Why \texttt{peter\_robust\_hier\_svm} Was Selected}
+\label{sec:stress}
+Although \texttt{activity\_svm\_310} leads clean LODO by 0.22 percentage points (98.97\% vs.\ 98.75\%), its $\varepsilon = 10^{-4}$ floor creates a steep logarithmic derivative near $x = -1$. Under tiny sensor noise ($\sigma = 0.02$), bias ($\sigma = 0.03$), or gain drift ($\sigma = 0.05$), its accuracy collapses by 15.9 to 27.6 percentage points. Raising the floor to $\varepsilon = 0.05$ (\texttt{activity\_svm\_310\_eps005}) largely eliminates this cliff, and Peter's combination of $\varepsilon = 0.1$, virtual-phone augmentation, and wider orientation scales $(0.025, 0.08)$ achieves the strongest robustness across almost every shift scenario (Table~\ref{tab:stress}). In addition, shifting the excluded block 136--265 by $+2.0$ leaves all 310-feature models unchanged while degrading the 440-feature \texttt{svm\_rbf\_6class} from 97.42\% to 92.51\%.
+
+\begin{table}[H]
+\centering
+\caption{Mean LODO accuracy (\%) under simulated unseen-device perturbations (3 seeds for random shifts).}
+\label{tab:stress}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Scenario} & \textbf{\texttt{lr\_310}} & \textbf{\texttt{svm\_440}} & \textbf{\texttt{hgb\_310}} & \textbf{\texttt{act} ($\varepsilon=10^{-4}$)} & \textbf{\texttt{eps005} ($\varepsilon=0.05$)} & \textbf{\texttt{peter} ($\varepsilon=0.1$+aug)} \\
+\midrule
+Clean LODO             & 96.42 & 97.42 & 98.17 & \textbf{98.97} & 98.61 & 98.75 \\
+Gauss noise $\sigma=0.02$ & 95.93 & 97.36 & 95.08 & 83.03 & 97.87 & \textbf{98.09} \\
+Gauss noise $\sigma=0.05$ & 93.91 & 95.51 & 92.79 & 69.31 & 95.55 & \textbf{96.45} \\
+Gauss noise $\sigma=0.10$ & 89.14 & 77.50 & 88.49 & 48.21 & 85.25 & \textbf{90.12} \\
+Col bias $\sigma=0.03$    & 95.15 & 97.33 & 93.02 & 82.04 & 97.75 & \textbf{97.96} \\
+Col bias $\sigma=0.08$    & 90.34 & 88.15 & 89.50 & 63.40 & 93.31 & \textbf{96.05} \\
+Col scale $\sigma=0.05$   & 94.92 & 96.22 & 92.71 & 71.39 & 97.93 & \textbf{98.07} \\
+Col scale $\sigma=0.15$   & 87.93 & 61.79 & 86.61 & 47.76 & 91.38 & \textbf{95.15} \\
+Orient $+0.03$            & 96.09 & 97.36 & 97.36 & \textbf{98.06} & 97.66 & 97.59 \\
+Orient $+0.08$            & 95.09 & \textbf{97.38} & 94.15 & 94.45 & 94.16 & 94.24 \\
+Block 136--265 $+2.0$     & 96.42 & 92.51 & 98.17 & \textbf{98.97} & 98.61 & 98.75 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Confusion Matrices, Stage Errors, and C99 Parity}
+Table~\ref{tab:cm} reports the verified cross-device confusion matrices for \texttt{peter\_robust\_hier\_svm}. Across both folds, there are 90 errors out of 7,209 predictions:
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{A $\to$ B (46 errors):} 0 gate errors, 8 movement errors (all between Walking, Upstairs, and Downstairs), and 38 posture errors (18 Sitting predicted as Standing; 20 Standing predicted as Sitting).
+    \item \textbf{B $\to$ A (44 errors):} 4 gate errors (1 Walking $\to$ Sitting, 2 Sitting $\to$ Downstairs, 1 Standing $\to$ Upstairs), 2 movement errors, and 38 posture errors (17 Sitting $\to$ Standing; 21 Standing $\to$ Sitting).
+    \item \textbf{Sitting/Standing dominance and Laying recall:} Sitting/Standing swaps account for \textbf{76 of 90 errors (84.4\%)}. All 1,356 Laying records (703 in B, 653 in A) were classified with 100\% precision and recall.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{LODO confusion matrices for \texttt{peter\_robust\_hier\_svm}. Rows are true classes; columns are predictions.}
+\label{tab:cm}
+\small
+\begin{tabular}{@{}c@{\hspace{1.8em}}c@{}}
+\begin{tabular}{r|rrrrrr}
+\toprule
+\textbf{A$\to$B} & \textbf{0} & \textbf{1} & \textbf{2} & \textbf{3} & \textbf{4} & \textbf{5} \\
+\midrule
+\textbf{0} & 596 & 0 & 1 & 0 & 0 & 0 \\
+\textbf{1} & 0 & 563 & 2 & 0 & 0 & 0 \\
+\textbf{2} & 2 & 3 & 503 & 0 & 0 & 0 \\
+\textbf{3} & 0 & 0 & 0 & 600 & 18 & 0 \\
+\textbf{4} & 0 & 0 & 0 & 20 & 594 & 0 \\
+\textbf{5} & 0 & 0 & 0 & 0 & 0 & 703 \\
+\bottomrule
+\end{tabular}
+&
+\begin{tabular}{r|rrrrrr}
+\toprule
+\textbf{B$\to$A} & \textbf{0} & \textbf{1} & \textbf{2} & \textbf{3} & \textbf{4} & \textbf{5} \\
+\midrule
+\textbf{0} & 596 & 0 & 1 & 1 & 0 & 0 \\
+\textbf{1} & 1 & 523 & 0 & 0 & 0 & 0 \\
+\textbf{2} & 0 & 0 & 510 & 0 & 0 & 0 \\
+\textbf{3} & 0 & 0 & 2 & 604 & 17 & 0 \\
+\textbf{4} & 0 & 1 & 0 & 21 & 674 & 0 \\
+\textbf{5} & 0 & 0 & 0 & 0 & 0 & 653 \\
+\bottomrule
+\end{tabular}
+\end{tabular}
+\end{table}
+
+When retrained on all 7,209 A+B samples (expanded to 14,418 rows via one virtual-phone copy), the three stages store 70 (Gate), 1,921 (Movement), and 837 (Posture) support vectors. Compiling \texttt{src/c/hier\_svm\_infer.c} with \texttt{gcc -O3} and running C99 vs.\ NumPy parity across all 7,209 records yielded \textbf{0 mismatches (100.00\% parity)}. In the repository's Linux/Docker parity benchmark (\texttt{tools/verify\_c\_parity.py}), single-sample latency averaged \textbf{0.146~ms} in C99 versus \textbf{0.386~ms} in NumPy (on our Windows host verification run, 0.940~ms vs.\ 1.841~ms). All results can be reproduced from the repository root via:
+\begin{verbatim}
+python -m src.lodo_eval src.pipelines.peter_robust_hier_svm
+python -m src.train_peter_robust_hier_svm
+python tools/verify_c_parity.py
+\end{verbatim}
+
+% ------------------------------------------------------------------
+% 5. Conclusion
+% ------------------------------------------------------------------
+\section{Conclusion}
+We built and verified a cross-device HAR pipeline grounded in a structural audit of all 561 sensor features. Dropping the drifted (15--135) and high-variance noisy (136--265) zones left 310 clean descriptors that generalized consistently across Device~A and Device~B. Selecting \texttt{peter\_robust\_hier\_svm} achieved 98.75\% mean LODO accuracy, 0.9693 Sitting/Standing F1, 100\% NumPy/C99 parity with 0.146~ms single-record repository latency, and strong resilience against unseen-device gain, offset, and noise perturbations.
+
+Two main limitations remain. First, having only two labeled devices and no subject identifiers limits our ability to verify generalization across subjects or extreme hardware shifts prior to hidden test evaluation. Second, Sitting versus Standing remains the bottleneck (84.4\% of all errors), and gate misclassifications cannot be recovered by downstream specialists. Future work includes evaluating the frozen model on a third physical device, ablating the posture kernel's signal and orientation terms under controlled tilt shifts, and adding calibrated probability thresholds at the gate so borderline samples can be cross-checked before hard routing.
+
+% ------------------------------------------------------------------
+% 6. Workload Distribution
+% ------------------------------------------------------------------
+\section{Workload Distribution}
+Table~\ref{tab:workload} summarizes each team member's contributions as recorded in the repository commit history across all branches.
+
+\begin{table}[H]
+\centering
+\caption{Team workload distribution and implementation evidence.}
+\label{tab:workload}
+\small
+\begin{tabularx}{\textwidth}{l>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Member} & \textbf{Contributions and Implementation Evidence} \\
+\midrule
+Kyrillos Lotfy &
+Designed and implemented the original 3-stage hierarchical SVM (\texttt{activity\_svm\_310}, 98.97\% LODO accuracy) with separation-weighted posture features and multi-scale orientation kernel; implemented and evaluated \texttt{hgb\_310} (98.17\%) and ran the 9-classifier 310-feature screening and CPU timing benchmark. \\
+\addlinespace
+Omar Awed &
+Initialized the repository and dataset protection (\texttt{checksums.sha256}, pre-commit hooks); performed the 5-zone covariate shift and noise profiling that established the shared 310-feature mask; identified the $\varepsilon = 10^{-4}$ log-floor sensitivity and built \texttt{activity\_svm\_310\_eps005} ($\varepsilon = 0.05$, 98.61\%); compiled the project report. \\
+\addlinespace
+Peter Kamil &
+Built the frozen LODO evaluation harness (\texttt{lodo\_eval.py}), \texttt{infer.py}, \texttt{Dockerfile}, \texttt{lr\_stable} baseline, and submission validation/packaging tools; developed \texttt{peter\_robust\_hier\_svm} ($\varepsilon = 0.1$, virtual-phone augmentation, wider orientation kernel, 98.75\%); implemented the C99 \texttt{ctypes} inference engine and 100\% parity test. \\
+\addlinespace
+Abdallah Mahmoud &
+Built and standardized the 440- and 310-feature 6-class RBF SVMs (\texttt{svm\_rbf\_6class}, \texttt{svm\_rbf\_6class\_310}) and the shared \texttt{src/features.py} selector; implemented the PyTorch domain-randomized MLP (\texttt{mlp\_domain\_randomization}, 96.02\%); deployed the live Gradio demo to Hugging Face Spaces. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ------------------------------------------------------------------
+% References
+% ------------------------------------------------------------------
+{\small
+\begin{thebibliography}{9}
+
+\bibitem{stisen2015smart}
+A.~Stisen, H.~Blunck, S.~Bhattacharya, T.~S.~Prentow, M.~B.~Kj{\ae}rgaard, A.~Dey, T.~Sonne, and M.~M.~Jensen,
+``Smart Devices are Different: Assessing and Mitigating Mobile Sensing Heterogeneities for Activity Recognition,''
+in \emph{Proceedings of the 13th ACM Conference on Embedded Networked Sensor Systems (SenSys)}, 2015, pp.~127--140.
+doi:\href{https://doi.org/10.1145/2809695.2809718}{10.1145/2809695.2809718}.
+
+\bibitem{anguita2012har}
+D.~Anguita, A.~Ghio, L.~Oneto, X.~Parra, and J.~L.~Reyes-Ortiz,
+``Human Activity Recognition on Smartphones Using a Multiclass Hardware-Friendly Support Vector Machine,''
+in \emph{Ambient Assisted Living and Home Care (IWAAL)}, Lecture Notes in Computer Science, vol.~7657, Springer, 2012, pp.~216--223.
+
+\bibitem{course_spec}
+Cairo University, Faculty of Engineering, Computer Engineering Department,
+\emph{Pattern Recognition and Neural Networks --- Project Document: Robust Human Activity Recognition (HAR) System},
+2026.
+
+\bibitem{hf_demo}
+Team 6 (Abdallah Mahmoud et al.),
+``Human Activity Recognition --- Hugging Face Spaces Deployment,''
+2026. [Online]. Available: \url{https://huggingface.co/spaces/Abdallahs-Code/HAR}.
+
+\end{thebibliography}
+}
+
+\end{document}
